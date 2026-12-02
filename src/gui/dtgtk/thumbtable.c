@@ -396,6 +396,14 @@ static int dt_thumbtable_scroll_to_position(dt_thumbtable_t *table, const double
 
 static void dt_thumbtable_scroll_to_rowid(dt_thumbtable_t *table, int rowid)
 {
+  // Without a geometry the position would be 0: dt_thumbtable_configure() centres the row later.
+  if(!table->configured)
+  {
+    table->scroll_pending_rowid = rowid;
+    return;
+  }
+  table->scroll_pending_rowid = -1;
+
   // Find (x, y) of the current thumbnail (north-west corner)
   int x = 0, y = 0;
   _rowid_to_position(table, rowid, &x, &y);
@@ -552,6 +560,24 @@ int dt_thumbtable_thumb_cell_decoration(void)
   return MAX(0, (border.left + border.right) + (margin.left + margin.right));
 }
 
+// The row dt_thumbtable_configure() centres again under a new geometry, read with the old one, or
+// the row a scroll left pending before the first; -1 for none. A view at either end of its scroll
+// axis stays there: the centre of a clamped viewport is not a row it was centred on.
+static int _scroll_anchor(dt_thumbtable_t *table)
+{
+  if(!table->configured) return table->scroll_pending_rowid;
+
+  GtkAdjustment *axis = table->ops->wants_scroll_value(table, table->v_scrollbar) ? table->v_scrollbar : table->h_scrollbar;
+  const double value = gtk_adjustment_get_value(axis);
+  if(value <= gtk_adjustment_get_lower(axis)) return -1;
+  if(value >= gtk_adjustment_get_upper(axis) - gtk_adjustment_get_page_size(axis) - 0.5) return table->collection_count - 1;
+
+  double x = 0.;
+  double y = 0.;
+  dt_thumbtable_get_scroll_position(table, &x, &y);
+  return _position_to_rowid(table, x, y);
+}
+
 // Track size changes of the container or number of thumbs per row
 // and recomputed the size of individual thumbnails accordingly
 void dt_thumbtable_configure(dt_thumbtable_t *table)
@@ -587,15 +613,21 @@ void dt_thumbtable_configure(dt_thumbtable_t *table)
                                   || new_thumb_height != table->thumb_height);
 
   // Always keep view sizes in sync: they are used for navigation and scroll centering.
-  table->view_width = new_width;
-  table->view_height = new_height;
-
-  if(thumbs_changed)
+  if(!thumbs_changed)
   {
-    table->thumbs_inited = FALSE;
-    _grid_configure(table, new_width, new_height, new_thumbs_per_row, new_thumb_width, new_thumb_height);
-    _update_grid_area(table);
+    table->view_width = new_width;
+    table->view_height = new_height;
+    return;
   }
+
+  // The scroll position is in pixels and would show other images under the new thumbnail size
+  const int anchor = _scroll_anchor(table);
+
+  table->thumbs_inited = FALSE;
+  _grid_configure(table, new_width, new_height, new_thumbs_per_row, new_thumb_width, new_thumb_height);
+  _update_grid_area(table);
+  if(anchor > -1 && table->collection_count > 0)
+    dt_thumbtable_scroll_to_rowid(table, MIN(anchor, table->collection_count - 1));
 }
 
 dt_thumbnail_t *_find_thumb_by_imgid(dt_thumbtable_t *table, const int32_t imgid)
@@ -2069,6 +2101,7 @@ dt_thumbtable_t *dt_thumbtable_new(dt_thumbtable_mode_t mode)
   table->y_position = 0.;
   table->alternate_mode = FALSE;
   table->rowid = -1;
+  table->scroll_pending_rowid = -1;
   table->collapse_groups = dt_conf_get_bool("ui_last/grouping");
   table->draw_group_borders = dt_conf_get_bool("plugins/lighttable/group_borders");
   table->idle_update_id = 0;
