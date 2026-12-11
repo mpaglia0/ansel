@@ -18,7 +18,7 @@
     Copyright (C) 2021 Diederik Ter Rahe.
     Copyright (C) 2022 Martin Bařinka.
     Copyright (C) 2024-2025 Aurélien PIERRE.
-    Copyright (C) 2024 Guillaume Stutin.
+    Copyright (C) 2024, 2026 Guillaume Stutin.
     Copyright (C) 2025 Alynx Zhou.
     
     darktable is free software: you can redistribute it and/or modify
@@ -100,7 +100,42 @@ typedef struct dt_control_export_request_t
 
 /** Export @p imgid_list as @p request says. The job reads none of it from the configuration. */
 void dt_control_export(GList *imgid_list, const dt_control_export_request_t *request);
-void dt_control_merge_hdr();
+/** What a merge does with the images a raw was written from, once it is written. */
+typedef enum dt_control_merge_sources_t
+{
+  DT_MERGE_SOURCES_KEEP,   // nothing
+  DT_MERGE_SOURCES_REMOVE, // remove them from the library, their files staying on disk
+  DT_MERGE_SOURCES_TRASH,  // remove them and move their files to the trash
+  DT_MERGE_SOURCES_DELETE, // remove them and erase their files from disk
+} dt_control_merge_sources_t;
+/** Merge raw exposures of one scene into one raw of a wider dynamic range.
+ * @param imgs the exposures; the job takes the list
+ * @param sources what becomes of them */
+void dt_control_merge_hdr(GList *imgs, const dt_control_merge_sources_t sources);
+/** Merge raw shots lit by a single red, green or blue light, three by three in the order they were taken,
+ * each three into one raw whose every photosite comes from the shot of its own colour. The colour each
+ * image supplies is found from the image.
+ * @param imgs the shots, three per frame; the job takes the list
+ * @param sources what becomes of the shots of each frame written */
+void dt_control_merge_rgb(GList *imgs, const dt_control_merge_sources_t sources);
+
+/** Correct the crosstalk between the LEDs of a red, green and blue film scanning light, on images
+ * already in the library: each image gets a channel mixer instance named "LED" right after its
+ * input color profile, computed from @p calibration_paths -- three raws of the bare light, one per
+ * LED -- and from the image's own input profile and white balance.
+ *
+ * The work needs the pixel pipeline and the raw decoders, which sit above this layer: it is
+ * installed at startup with dt_control_set_led_correction_handler() (imageio/imageio_trichrome.c).
+ * Until then the call frees its arguments and does nothing.
+ * @param imgs              the images to correct; the call takes the list
+ * @param calibration_paths three file paths, NULL-terminated; the call takes the vector (g_strfreev()) */
+void dt_control_led_correction(GList *imgs, gchar **calibration_paths);
+
+/** What dt_control_led_correction() runs. Takes both arguments, as it does. */
+typedef void (*dt_control_led_correction_handler_t)(GList *imgs, gchar **calibration_paths);
+
+/** Install the LED correction, or NULL to remove it. Called once, at startup. */
+void dt_control_set_led_correction_handler(dt_control_led_correction_handler_t handler);
 
 void dt_control_refresh_exif();
 

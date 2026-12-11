@@ -10,6 +10,7 @@ module APIs. Layer **6**, alongside `iop/`.
 | core | `imageio_core.{c,h}` |
 | decoders / encoders | `imageio_{jpeg,png,tiff,pnm,rgbe,j2k,avif,heif,exr,gm,im,dng,pfm,libraw,rawspeed,qoi,webp}.*` |
 | module APIs | `format/`, `storage/` |
+| the RGB LED correction job, behind `dt_control_led_correction()` | `imageio_trichrome.{c,h}` |
 
 ## Rules
 
@@ -56,3 +57,11 @@ white level: readers divide float samples by the integer. The DNGs written befor
 but LibRaw divides by 1,065,353,216 and gets a black image. Measured 2026-12-05 with the 640×480
 DNG above: LibRaw (rawpy 0.27, LibRaw 0.22.1) reads a median of 8,175 of 16,383 from the file
 with 1, against 0 from the old one, and `ansel-cli` renders both to the same TIFF, to the bit.
+
+**The source's levels are not copied into it.** The merges copy the first source's Exif into the
+DNG they write, and a tag of the copy replaces the header's. `dt_exif_read_blob()`
+(`common/xmp_sidecar.cc`) therefore drops WhiteLevel, the BlackLevel tags and LinearizationTable
+with the rest of the source's raw encoding: a DNG source's WhiteLevel of 65535 over normalised
+samples renders black. A NEF holds its black level in its maker note, which readers of the merged
+DNG ignore. Measured on top of `8e55ca75b2`, 2026-12-10, on 16-bit DNG sources: both merges wrote
+WhiteLevel 65535 and `ansel-cli` rendered them black; without those tags they write 1.
